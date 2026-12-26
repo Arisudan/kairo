@@ -1656,11 +1656,12 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
           }
         },
         walkStraightTo: (x: number, z: number) => charCtrl.setPath([new Vector3(x, 0.16, z)]),
-        stepSimulation: (steps: number, fixedDt = 0.05) => {
+        stepSimulation: (steps: number, fixedDt = 0.05, afterStep?: () => void) => {
           manualStepping = true;
           for (let i = 0; i < steps; i++) {
             simClockSec += fixedDt;
             stepFrame(fixedDt, simClockSec, fixedDt * 1000, i < steps - 1);
+            afterStep?.();
           }
           renderer.getContext().getError(); // wait for the GPU, so automation cannot queue frames without limit
           return (window as unknown as Record<string, unknown>).__ARISUDAN_WORLD__;

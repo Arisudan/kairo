@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
-import { overlap } from '../src/game/vehicles/footprint.ts';
+import { recordOverlaps } from './traffic_overlaps.mjs';
 
 const PORT = 4324;
 const URL = `http://127.0.0.1:${PORT}/Kairo/`;
@@ -42,26 +42,23 @@ try {
   let previous = await read();
   const overlaps = new Map(); // pair -> first and worst moment their collision boxes intersect
   const spun = new Set();
-  // Sampled every quarter second: head-on, two cars close at up to 12 m/s.
-  for (let tick = 1; tick <= SECONDS * 4; tick++) {
-    await page.evaluate(() => window.__KAIRO__.stepSimulation(5, 0.05));
-    const cars = await read();
-    const time = tick / 4;
+  for (let second = 1; second <= SECONDS; second++) {
+    // One second of steps, keeping the cars after each one.
+    const frames = await page.evaluate(() => {
+      const seen = [];
+      window.__KAIRO__.stepSimulation(20, 0.05, () => seen.push(window.__KAIRO__.cars));
+      return seen;
+    });
+    assert.equal(frames.length, 20);
+    frames.forEach((cars, i) => recordOverlaps(overlaps, cars, Number((second - 1 + (i + 1) * 0.05).toFixed(2))));
+    const cars = frames.at(-1);
     cars.forEach((car, i) => {
       const step = Math.hypot(car.pos[0] - previous[i].pos[0], car.pos[1] - previous[i].pos[1]);
       travelled.set(car.id, (travelled.get(car.id) ?? 0) + step);
       if (car.wheelSpin > previous[i].wheelSpin) spun.add(car.id);
-      for (const other of cars.slice(i + 1)) {
-        const depth = overlap(car.footprint, other.footprint);
-        if (depth <= 0.01) continue;
-        const pair = `${car.id} ${other.id}`;
-        const found = overlaps.get(pair) ?? { pair, firstSecond: time, worstDepth: 0, worstSecond: time };
-        if (depth > found.worstDepth) Object.assign(found, { worstDepth: Number(depth.toFixed(2)), worstSecond: time });
-        overlaps.set(pair, found);
-      }
     });
     previous = cars;
-    if (time === 60) await page.screenshot({ path: path.join(OUT, 'traffic-60s.png') });
+    if (second === 60) await page.screenshot({ path: path.join(OUT, 'traffic-60s.png') });
   }
 
   const result = {
