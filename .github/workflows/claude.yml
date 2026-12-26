@@ -47,7 +47,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
 
       # Blender as a Python module, for building models. The run continues if this fails.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - name: Install Blender module
