@@ -40,6 +40,17 @@ Read this before a task and update it after. Section numbers refer to it.
       (`navigation/NavigationManager.ts`). Chunks are kept until the buildings change; there are few.
 - [ ] World sizes from section 4 (Central 900 x 640 m, island 520 x 360 m at x = 1260).
 
+## Delivery runs: known limits
+- Bridge corners: the arcs in `BRIDGE_ROUTE` (radius 8 m) cut across the inside of two bends,
+  over ground that `world/land.ts` counts as sea: near (348, 84) and (336, -37). Traffic ignores
+  land, but the player's car is stopped there, so on the island run you drive on to about z = 90
+  before turning east. A fix would widen those inside corners in `BRIDGE` (with the deck drawing)
+  or tighten the arcs.
+- Balance: the four runs pay 45, 50, 57 and 70 coins per plank (port, hospital, airport, island)
+  and can be repeated. Planks are the only limit: Harbour Pier makes one wood each 11 s at level 1
+  (faster when upgraded), collecting it pays 15 coins, and the sawmill turns it into one plank at
+  once. Rewards are unchanged.
+
 ## Placeholders
 - The park viewpoint pavilion: four posts and a roof built in code.
 - `PLACEHOLDER_Ferry`: boxes shown only until `vehicles/ferry.glb` loads (or if it fails).
