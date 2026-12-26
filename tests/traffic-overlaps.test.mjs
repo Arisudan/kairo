@@ -12,6 +12,6 @@ const overlapsSampledEvery = (steps) => {
 };
 
 test('checking every simulation step catches a crossing that quarter-second samples miss', () => {
-  assert.deepEqual(overlapsSampledEvery(10), []);
+  assert.deepEqual(overlapsSampledEvery(5), []);
   assert.equal(overlapsSampledEvery(1)[0]?.pair, 'a b');
 });
