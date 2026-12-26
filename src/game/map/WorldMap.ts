@@ -28,6 +28,8 @@ export type MapHost = {
   route(place: MapPlace): Route;
   mode(): 'town' | 'adventure';
   driving(): boolean;
+  /** Where the current delivery is to be dropped. */
+  goal?(): Point | null;
   walk(place: MapPlace): void;
   guide(place: MapPlace): void;
   canOpen(): boolean;
@@ -67,6 +69,7 @@ export class WorldMap {
   private routeLayer = shape('polyline', { class: 'wmap-route' });
   private markerLayer = shape('g', {});
   private playerMarker = shape('polygon', { class: 'wmap-player' });
+  private goalMarker = shape('circle', { class: 'wmap-goal' });
   private closeButton = el('button', 'wmap-close', '×');
   private places: MapPlace[] = [];
   private selected: MapPlace | null = null;
@@ -90,7 +93,7 @@ export class WorldMap {
     head.append(titles, this.closeButton);
 
     const stage = el('div', 'wmap-stage');
-    this.svg.append(this.baseLayer, this.routeLayer, this.markerLayer, this.playerMarker);
+    this.svg.append(this.baseLayer, this.routeLayer, this.markerLayer, this.goalMarker, this.playerMarker);
     const tools = el('div', 'wmap-tools');
     for (const [label, name, run] of [
       ['+', 'Zoom map in', () => this.zoom(1.4)],
@@ -168,6 +171,12 @@ export class WorldMap {
     if (!this.isOpen) return;
     const p = this.host.player();
     const u = this.unit();
+    const goal = this.host.goal?.() ?? null;
+    this.goalMarker.setAttribute('r', goal ? String(9 * u) : '0');
+    if (goal) {
+      this.goalMarker.setAttribute('cx', String(goal.x));
+      this.goalMarker.setAttribute('cy', String(goal.z));
+    }
     this.playerMarker.setAttribute('points', `0,${11 * u} ${-7 * u},${-7 * u} 0,${-3 * u} ${7 * u},${-7 * u}`);
     this.playerMarker.setAttribute('transform', `translate(${p.x} ${p.z}) rotate(${(-p.yaw * 180) / Math.PI})`);
     const island = getIslandConfig(islandAt(p.x)).name;

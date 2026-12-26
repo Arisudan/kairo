@@ -55,6 +55,9 @@ import { getIslandConfig } from '../islands/IslandRegistry';
 import { islandAt, islandPlace, planRoute, type MapPlace } from '../map/mapModel';
 import { WorldMap } from '../map/WorldMap';
 import { MissionManager } from '../missions/MissionManager';
+import { DeliveryManager } from '../economy/DeliveryManager';
+import { DeliveryBeacon } from '../world/DeliveryBeacon';
+import { DeliveryTracker } from '../ui/DeliveryTracker';
 import { NavigationManager } from '../navigation/NavigationManager';
 import { NPCManager } from '../npcs/NPCManager';
 import { createCardFocus } from './cardFocus';
@@ -126,6 +129,7 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
   const economy = new EconomyManager(gameState, bus);
   const township = new TownshipManager(gameState, save, bus);
   const missions = new MissionManager(save, gameState, bus);
+  const deliveries = new DeliveryManager(save, bus);
   const transport = new TransportManager();
   const rides = new RideManager();
   const aboard = () => rides.active || airfield.flying;
@@ -183,7 +187,10 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
   scene.add(hemi, ambient, fill, sun, sun.target);
   const envMgr = new EnvironmentManager(scene, sun, hemi, ambient);
   envMgr.setWeather(save.data.weather);
-  const hud = new GameHUD(bus, gameState, clock, envMgr, economy, missions, audio, township);
+  const hud = new GameHUD(bus, gameState, clock, envMgr, economy, missions, audio, township, deliveries);
+  const deliveryTracker = new DeliveryTracker(document.getElementById('world'), () => deliveries.cancel(), coarse);
+  const deliveryBeacon = new DeliveryBeacon();
+  scene.add(deliveryBeacon.group);
 
   // Water plane
   const waterGeo = new PlaneGeometry(1200, 1200);
@@ -465,23 +472,7 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
     if (e.code === 'KeyE') {
       handleContextualInteract();
     }
-    if (e.code === 'KeyF' && camMgr.currentMode === 'adventure' && !aboard()) {
-      if (vehicleCtrl.isDriving) {
-        const exitPos = vehicleCtrl.exit();
-        if (exitPos) {
-          charCtrl.setDriving(false);
-          charCtrl.teleport(exitPos);
-          bus.emit('toast', { message: 'Exited vehicle' });
-        }
-      } else {
-        const nearCar = trafficMgr.getNearestAvailable(charCtrl.position, 4.5);
-        if (nearCar && charCtrl.ragdollState === 'inactive') {
-          vehicleCtrl.enter(nearCar);
-          charCtrl.setDriving(true);
-          bus.emit('toast', { message: `Driving ${VEHICLES[nearCar.kind].name} (W/S/A/D, F to exit)` });
-        }
-      }
-    }
+    if (e.code === 'KeyF') toggleVehicle();
     if (e.code === 'KeyR' && camMgr.currentMode === 'adventure' && !vehicleCtrl.isDriving && !aboard()) {
       void charCtrl.triggerRagdoll().catch((error) => {
         console.error('Could not initialize ragdoll physics:', error);
@@ -489,6 +480,25 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
       });
     }
   });
+  /** Gets into the car at hand, or out of the one being driven. False when there is neither. */
+  function toggleVehicle(): boolean {
+    if (camMgr.currentMode !== 'adventure' || aboard()) return false;
+    if (vehicleCtrl.isDriving) {
+      const exitPos = vehicleCtrl.exit();
+      if (exitPos) {
+        charCtrl.setDriving(false);
+        charCtrl.teleport(exitPos);
+        bus.emit('toast', { message: 'Exited vehicle' });
+      }
+      return true;
+    }
+    const nearCar = trafficMgr.getNearestAvailable(charCtrl.position, 4.5);
+    if (!nearCar || charCtrl.ragdollState !== 'inactive') return false;
+    vehicleCtrl.enter(nearCar);
+    charCtrl.setDriving(true);
+    bus.emit('toast', { message: `Driving ${VEHICLES[nearCar.kind].name}${coarse ? '' : ' (W/S/A/D, F to exit)'}` });
+    return true;
+  }
   addEventListener('keyup', (e) => keys.delete(e.code));
   // A key or button released while the page is not focused never reports it.
   const releaseInput = () => {
@@ -557,7 +567,8 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
       } else if (act === 'jump') {
         touchJump = true;
       } else if (act === 'interact') {
-        handleContextualInteract();
+        // Touch has no F key, so a car at hand comes first.
+        if (!toggleVehicle()) handleContextualInteract();
       } else if (act === 'cam') {
         camMgr.cycleThirdPersonPreset();
       }
@@ -1025,6 +1036,7 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
     route: routeTo,
     mode: () => camMgr.currentMode,
     driving: () => vehicleCtrl.isDriving,
+    goal: () => deliveries.active,
     walk: (place) => {
       const route = routeTo(place);
       // Across the sea only the way to the pier can be walked; boarding is the player's own press.
@@ -1461,6 +1473,16 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
       destRing.scale.setScalar(1.0 + (1.0 - ringAlpha) * 0.4);
     }
 
+    const car = vehicleCtrl.activeCar;
+    const carSpeed = car ? Math.hypot(car.vx, car.vz) : 0;
+    if (car) deliveries.arrive(car.position.x, car.position.z, carSpeed);
+    deliveryBeacon.update(t, deliveries.active);
+    deliveryTracker.update(deliveries.active, {
+      x: charCtrl.position.x,
+      z: charCtrl.position.z,
+      car: car ? { yaw: car.yaw, speed: carSpeed } : null,
+      adventure: camMgr.currentMode === 'adventure',
+    });
     worldMap.tick();
     if (charCtrl.pathBlocked !== wasBlocked) {
       wasBlocked = charCtrl.pathBlocked;
@@ -1516,10 +1538,10 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
         promptEl.textContent = `Ferry to ${getIslandConfig(ferryDestination).name} — Press E to skip${view}`;
         promptEl.classList.add('on');
       } else if (vehicleCtrl.isDriving) {
-        promptEl.textContent = 'Driving — Press F to exit vehicle';
+        promptEl.textContent = coarse ? 'Driving — Interact to get out' : 'Driving — Press F to exit vehicle';
         promptEl.classList.add('on');
       } else if (nearCar && !card?.classList.contains('on')) {
-        promptEl.textContent = `Press F — Drive ${VEHICLES[nearCar.kind].name}`;
+        promptEl.textContent = `${coarse ? 'Interact' : 'Press F'} — Drive ${VEHICLES[nearCar.kind].name}`;
         promptEl.classList.add('on');
       } else if (airSpotAt(charCtrl.position) && !card?.classList.contains('on')) {
         const spot = airSpotAt(charCtrl.position);
@@ -1585,6 +1607,11 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
           validatePlacement: (plotId: string, recipeId: string) => township.validatePlacement(plotId, recipeId),
           buildOnPlot: (plotId: string, recipeId: string) => township.buildOnPlot(plotId, recipeId),
           completeOrder: (orderId: string) => township.completeOrder(orderId),
+        },
+        deliveries: {
+          start: (runId: string) => deliveries.start(runId),
+          cancel: () => deliveries.cancel(),
+          get active() { return deliveries.active?.id ?? null; },
         },
         validateContributorRegistry,
         isWalkable: (x: number, z: number) => !nav.isPointBlocked(x, z),
