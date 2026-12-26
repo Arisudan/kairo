@@ -5,6 +5,7 @@ import type { AABB2D } from '../navigation/NavigationManager';
 import type { VehicleSample } from '../npcs/NPCBehaviourManager';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { overlap, reach, type Footprint } from './footprint';
+import { planRightOfWay, TURN_RATE, type LaneSize, type Plan } from './rightOfWay';
 import { BRIDGE_ROUTE, CITY_ROAD_LANES, TOWN_ROUTE, type RoadLane } from './RoadNetwork';
 import { JUNCTIONS } from '../traffic/junctions';
 import {
@@ -45,6 +46,11 @@ const PICK_UP = 3.5;
 /** A car left in the road this long, with someone waiting, drives off once the player is this far away. */
 const ABANDONED_AFTER = 20;
 const OUT_OF_SIGHT = 40;
+/** How far ahead a driver asks for the way through a zone: more than they need to stop in. */
+const ASK_AHEAD = 20;
+/** How far along the lane a driver looks for a car left in the way, and how closely. */
+const LOOK_AHEAD = 25;
+const LOOK_STEP = 0.5;
 /** A car in the road is at most this far from a lane; further off, it stays where it was left. */
 const MAX_REJOIN = 10;
 
@@ -59,6 +65,20 @@ function plan(lane: RoadLane) {
   let found = plans.get(lane);
   if (!found) plans.set(lane, (found = { lengths: laneLengths(lane.waypoints), links: linkLane(lane.waypoints, JUNCTIONS) }));
   return found;
+}
+
+/** Whether `s` metres along a lane is in the stretch. */
+const isWithin = (r: { from: number; to: number }, s: number) =>
+  (r.from <= r.to ? s >= r.from && s <= r.to : s >= r.from || s <= r.to);
+
+/** True on the lane itself, under a driver: not left behind, taken, or still on the way back to it. */
+const following = (c: TrafficCar) => !c.occupiedByPlayer && !c.parked && !c.join;
+
+/** Metres along its lane to where `c` is. */
+function alongLane(c: TrafficCar): number {
+  const { lengths } = plan(c.lane);
+  const target = c.lane.waypoints[c.wpIdx];
+  return lengths[c.wpIdx || c.lane.waypoints.length] - Math.hypot(target.x - c.position.x, target.z - c.position.z);
 }
 
 /** Moves a vehicle's collision box to where the vehicle is. */
@@ -173,6 +193,11 @@ export class TrafficManager {
   readonly group = new Group();
   readonly cars: TrafficCar[] = [];
   private time = 0;
+  /** Where lanes can meet, worked out from the lanes in use when traffic first moves. */
+  private rightOfWay?: Plan;
+  /** Who has the way through each zone, and who is waiting for it, first come first. */
+  private readonly holds = new Map<number, Set<TrafficCar>>();
+  private readonly queues = new Map<number, TrafficCar[]>();
   /** The signal bytes; without them nobody stops. */
   signals: Uint8Array | null = null;
   /** True where a car of this half width cannot drive: buildings, raised ground, water. */
@@ -221,6 +246,13 @@ export class TrafficManager {
       this.cars.push(car);
       syncVehicleBody(phys, car);
     }
+    this.startRightOfWay(); // while the game is still loading
+  }
+
+  private startRightOfWay() {
+    this.rightOfWay = this.planZones();
+    // Whoever starts inside a zone has it.
+    for (const c of this.cars) this.giveWay(c, { room: 0 }, Infinity);
   }
 
   /** Load the authored models; a car whose model fails keeps its placeholder. */
@@ -302,7 +334,16 @@ export class TrafficManager {
         if (distance <= MAX_REJOIN) found.push({ lane, wpIdx, point, distance });
       });
     }
-    const best = found.sort((a, b) => a.distance - b.distance).find((f) => this.clearTo(c, f.point));
+    /** The zones a car at `f` would be in. */
+    const zonesAt = (f: { lane: RoadLane; wpIdx: number; point: Vector3 }) => {
+      const s = alongLane({ ...c, lane: f.lane, wpIdx: f.wpIdx, position: f.point });
+      return (this.rightOfWay?.get(f.lane) ?? []).filter((r) => isWithin(r, s)).map((r) => r.zone);
+    };
+    // Not in front of anyone on their way through, unless it is this car they are waiting for.
+    const free = (f: { lane: RoadLane; wpIdx: number; point: Vector3 }) => zonesAt(f).every((zone) =>
+      [...(this.holds.get(zone) ?? [])].every((o) => o === c || o.lane === f.lane || !this.isInZone(o, zone)
+        || ((o.pace ?? 0) < 0.5 && this.roomAlongLane(o, footprintOf(c)) < ASK_AHEAD)));
+    const best = found.sort((a, b) => a.distance - b.distance).find((f) => free(f) && this.clearTo(c, f.point));
     c.blockedFor = 0; // with no way back, look again after as long
     if (!best) return;
     c.lane = best.lane;
@@ -311,30 +352,157 @@ export class TrafficManager {
     c.speed = best.lane.speed;
     c.parked = false;
     c.pace = 0;
+    for (const zone of zonesAt(best)) {
+      const holders = this.holds.get(zone) ?? new Set<TrafficCar>();
+      // Drivers who have yet to reach it wait their turn again.
+      for (const o of holders) if (o.lane !== c.lane && !this.isInZone(o, zone)) holders.delete(o);
+      this.holds.set(zone, holders.add(c));
+    }
   }
 
-  /** Metres a driver can go before closing up to a vehicle in front, going the same way. */
-  private roomBehindLead(c: TrafficCar): number {
+  /**
+   * Metres a driver can go before closing up to a vehicle in front. Along a lane that is the
+   * next car on it, however the road turns; other traffic is kept apart by right of way.
+   */
+  private roomBehindLead(c: TrafficCar): { room: number; parked?: TrafficCar } {
     const dirX = Math.sin(c.yaw);
     const dirZ = Math.cos(c.yaw);
     let room = Infinity;
+    let parked: TrafficCar | undefined;
     const [halfWidth, , halfLength] = VEHICLES[c.kind].halfExtents;
     for (const o of this.cars) {
       if (o === c) continue;
-      // The player's car is in the way however it stands, moving or left behind.
-      const obstacle = o.occupiedByPlayer || o.parked;
-      if (!obstacle && Math.cos(o.yaw - c.yaw) < 0.5) continue;
-      const dx = o.position.x - c.position.x;
-      const dz = o.position.z - c.position.z;
-      const ahead = dx * dirX + dz * dirZ;
-      const aside = Math.abs(dx * dirZ - dz * dirX);
-      const theirs = footprintOf(o);
-      if (ahead <= 0 || aside >= (obstacle ? halfWidth + reach(theirs, dirZ, -dirX) : 1.8)) continue;
-      const gap = ahead - halfLength - (obstacle ? reach(theirs, dirX, dirZ) : VEHICLES[o.kind].halfExtents[2]) - GAP;
-      if (o.parked && gap < 1) o.blocking = true;
-      room = Math.min(room, gap);
+      let gap: number;
+      // A car the player drives or left, or one pulling back in, is in the way however it stands.
+      const obstacle = o.occupiedByPlayer || o.parked || o.join;
+      if (following(c) && obstacle) {
+        gap = this.roomAlongLane(c, footprintOf(o)) - GAP;
+        if (o.parked && gap < 1) o.blocking = true;
+      } else if (following(c) && following(o)) {
+        if (o.lane !== c.lane) continue;
+        const { lengths } = plan(c.lane);
+        const total = lengths[c.lane.waypoints.length];
+        const ds = (alongLane(o) - alongLane(c) + total) % total;
+        if (ds === 0) continue;
+        gap = ds - halfLength - VEHICLES[o.kind].halfExtents[2] - GAP;
+      } else {
+        if (!obstacle && Math.cos(o.yaw - c.yaw) < 0.5) continue;
+        const dx = o.position.x - c.position.x;
+        const dz = o.position.z - c.position.z;
+        const ahead = dx * dirX + dz * dirZ;
+        const aside = Math.abs(dx * dirZ - dz * dirX);
+        const theirs = footprintOf(o);
+        if (ahead <= 0 || aside >= (obstacle ? halfWidth + reach(theirs, dirZ, -dirX) : 1.8)) continue;
+        gap = ahead - halfLength - (obstacle ? reach(theirs, dirX, dirZ) : VEHICLES[o.kind].halfExtents[2]) - GAP;
+        if (o.parked && gap < 1) o.blocking = true;
+      }
+      if (gap >= room) continue;
+      room = gap;
+      parked = o.parked ? o : undefined;
     }
+    return { room, parked };
+  }
+
+  /** Metres `c` can follow its lane, round any corners, before it would touch `theirs`. */
+  private roomAlongLane(c: TrafficCar, theirs: Footprint): number {
+    const pose = footprintOf(c);
+    const ahead = (theirs.x - pose.x) * Math.sin(c.yaw) + (theirs.z - pose.z) * Math.cos(c.yaw);
+    if (Math.hypot(theirs.x - pose.x, theirs.z - pose.z) > LOOK_AHEAD + pose.halfLength + theirs.halfLength) return Infinity;
+    let next = c.wpIdx;
+    for (let travelled = 0; travelled <= LOOK_AHEAD; travelled += LOOK_STEP) {
+      // Already touching something behind: drive away from it.
+      if (overlap(pose, theirs) > 0 && (travelled > 0 || ahead > 0)) return Math.max(0, travelled - LOOK_STEP);
+      for (let go = LOOK_STEP, skipped = 0; go > 0 && skipped < c.lane.waypoints.length;) {
+        const to = c.lane.waypoints[next];
+        const d = Math.hypot(to.x - pose.x, to.z - pose.z);
+        if (d > 0) pose.yaw = Math.atan2(to.x - pose.x, to.z - pose.z);
+        if (d > go) {
+          pose.x += ((to.x - pose.x) / d) * go;
+          pose.z += ((to.z - pose.z) / d) * go;
+          go = 0;
+        } else {
+          pose.x = to.x;
+          pose.z = to.z;
+          go -= d;
+          skipped++;
+          next = (next + 1) % c.lane.waypoints.length;
+        }
+      }
+    }
+    return Infinity;
+  }
+
+  private planZones(): Plan {
+    const sizes = new Map<RoadLane, LaneSize>();
+    for (const c of this.cars) {
+      const [halfWidth, , halfLength] = VEHICLES[c.kind].halfExtents;
+      const size = sizes.get(c.lane);
+      sizes.set(c.lane, {
+        halfWidth: Math.max(halfWidth, size?.halfWidth ?? 0),
+        halfLength: Math.max(halfLength, size?.halfLength ?? 0),
+      });
+    }
+    return planRightOfWay(sizes);
+  }
+
+  /**
+   * Metres `c` may go before it has to give way, asking for the zones it is coming to. A driver
+   * takes a zone only when there is room to get out of the far side, and never waits for one
+   * while keeping another from being used, so the waiting cannot go round in a circle.
+   * `lead` is the room to the vehicle in front, `stop` to a red signal.
+   */
+  private giveWay(c: TrafficCar, lead: { room: number; parked?: TrafficCar }, stop: number): number {
+    const { lengths } = plan(c.lane);
+    const total = lengths[c.lane.waypoints.length];
+    const s = alongLane(c);
+    const coming = (this.rightOfWay!.get(c.lane) ?? [])
+      .map((r) => {
+        const inside = isWithin(r, s);
+        const entry = inside ? 0 : (r.from - s + total) % total;
+        return { zone: r.zone, inside, entry, exit: (r.to - s + total) % total };
+      })
+      .filter((r) => r.inside || r.entry < ASK_AHEAD)
+      .sort((a, b) => a.entry - b.entry);
+    let room = Infinity;
+    const kept = new Set<number>();
+    for (const r of coming) {
+      let holders = this.holds.get(r.zone);
+      if (!holders) this.holds.set(r.zone, (holders = new Set()));
+      let queue = this.queues.get(r.zone);
+      if (!queue) this.queues.set(r.zone, (queue = []));
+      // Already in it, however it got there: keep it.
+      let mine = r.inside;
+      if (!mine && room === Infinity && stop >= r.entry) {
+        if (lead.room >= r.exit) {
+          if (!holders.has(c) && !queue.includes(c)) queue.push(c);
+          mine = holders.has(c) || (holders.size === 0 && queue[0] === c);
+        } else if (lead.parked && lead.room >= r.entry && (c.pace ?? 0) < 0.1) {
+          lead.parked.blocking = true; // waiting short of the zone for a car left beyond it
+        }
+      }
+      if (mine) {
+        holders.add(c);
+        kept.add(r.zone);
+      } else {
+        room = Math.min(room, Math.max(0, r.entry - 0.05));
+      }
+      if (mine || lead.room < r.exit || stop < r.entry) {
+        const at = queue.indexOf(c);
+        if (at >= 0) queue.splice(at, 1);
+      }
+    }
+    this.release(c, kept);
     return room;
+  }
+
+  private isInZone(c: TrafficCar, zone: number): boolean {
+    const s = alongLane(c);
+    return (this.rightOfWay?.get(c.lane) ?? []).some((r) => r.zone === zone && isWithin(r, s));
+  }
+
+  /** Gives up every zone but `kept`. */
+  private release(c: TrafficCar, kept?: Set<number>) {
+    for (const [zone, holders] of this.holds) if (!kept?.has(zone)) holders.delete(c);
   }
 
   /** Metres to the nearest stop line the driver has to stop at. */
@@ -343,9 +511,7 @@ export class TrafficManager {
     if (!state) return Infinity;
     const { lengths, links } = plan(c.lane);
     const total = lengths[c.lane.waypoints.length];
-    const target = c.lane.waypoints[c.wpIdx];
-    const along = lengths[c.wpIdx === 0 ? c.lane.waypoints.length : c.wpIdx]
-      - Math.hypot(target.x - c.position.x, target.z - c.position.z);
+    const along = alongLane(c);
     const nose = VEHICLES[c.kind].halfExtents[2];
     let room = Infinity;
     for (const link of links) {
@@ -369,6 +535,7 @@ export class TrafficManager {
   update(dt: number, phys: PhysicsWorld, playerPos: Vector3): VehicleSample[] {
     const samples: VehicleSample[] = [];
     this.time += dt;
+    if (!this.rightOfWay) this.startRightOfWay(); // cars added without `init`
     for (const c of this.cars) {
       c.beacons?.forEach((m, i) => { m.emissiveIntensity = Math.floor(this.time * 3) % 2 === i % 2 ? 2.5 : 0.15; });
       if (c.parked && !c.occupiedByPlayer) {
@@ -378,42 +545,68 @@ export class TrafficManager {
           && Math.hypot(playerPos.x - c.position.x, playerPos.z - c.position.z) > OUT_OF_SIGHT) this.rejoin(c);
       }
       if (c.occupiedByPlayer || c.parked) {
+        this.release(c);
+        for (const queue of this.queues.values()) if (queue.includes(c)) queue.splice(queue.indexOf(c), 1);
         samples.push({ id: c.id, x: c.position.x, z: c.position.z, vx: c.vx, vz: c.vz });
         continue;
       }
       const target = c.join ?? c.lane.waypoints[c.wpIdx];
-      const dx = target.x - c.position.x;
-      const dz = target.z - c.position.z;
-      const dist = Math.hypot(dx, dz);
+      let dx = target.x - c.position.x;
+      let dz = target.z - c.position.z;
+      let dist = Math.hypot(dx, dz);
 
-      if (dist < 0.8) {
+      if (dist < 1e-6) {
         if (c.join) c.join = undefined;
         else c.wpIdx = (c.wpIdx + 1) % c.lane.waypoints.length;
       } else {
-        const dirX = dx / dist;
-        const dirZ = dz / dist;
+        let dirX = dx / dist;
+        let dirZ = dz / dist;
         // Slow/stop if player is directly ahead on the road
         const pdx = playerPos.x - c.position.x;
         const pdz = playerPos.z - c.position.z;
         const pDist = Math.hypot(pdx, pdz);
         const ahead = pDist < 5.5 + extraLength(c.kind) && (pdx * dirX + pdz * dirZ) > 1;
         const near = pDist < SIGNAL_RADIUS;
-        const room = Math.min(this.roomBehindLead(c), near ? this.roomToSignal(c, dt) : Infinity);
+        const lead = this.roomBehindLead(c);
+        const stop = near ? this.roomToSignal(c, dt) : Infinity;
+        const yieldAt = c.join ? Infinity : this.giveWay(c, lead, stop);
+        const room = Math.min(lead.room, stop, yieldAt);
         const wanted = ahead ? 0 : speedFor(room, c.speed);
         // Pulls away gently and brakes as hard as it has to; it stops dead for someone in the road.
         const pace = c.pace ?? c.speed;
         const spd = ahead ? 0 : wanted > pace ? Math.min(wanted, pace + PICK_UP * dt) : Math.max(wanted, pace - HARD_BRAKE * dt);
         c.pace = spd;
 
+        // Follows the lane exactly, corners and all, so it is where right of way expects it.
+        let go = Math.min(spd * dt, yieldAt);
+        const moved = go;
+        while (go > 0) {
+          const to = c.join ?? c.lane.waypoints[c.wpIdx];
+          dx = to.x - c.position.x;
+          dz = to.z - c.position.z;
+          dist = Math.hypot(dx, dz);
+          if (dist > 0) {
+            dirX = dx / dist;
+            dirZ = dz / dist;
+          }
+          if (dist > go) {
+            c.position.x += dirX * go;
+            c.position.z += dirZ * go;
+            break;
+          }
+          c.position.x = to.x;
+          c.position.z = to.z;
+          go -= dist;
+          if (c.join) c.join = undefined;
+          else c.wpIdx = (c.wpIdx + 1) % c.lane.waypoints.length;
+        }
         c.vx = dirX * spd;
         c.vz = dirZ * spd;
-        c.position.x += c.vx * dt;
-        c.position.z += c.vz * dt;
 
         const desiredYaw = Math.atan2(dirX, dirZ);
         const diff = Math.atan2(Math.sin(desiredYaw - c.yaw), Math.cos(desiredYaw - c.yaw));
-        c.yaw += diff * (1 - Math.exp(-8 * dt));
-        for (const w of c.wheels) w.rotation.x += (spd * dt) / VEHICLES[c.kind].wheelRadius;
+        c.yaw += diff * (1 - Math.exp(-TURN_RATE * dt));
+        for (const w of c.wheels) w.rotation.x += moved / VEHICLES[c.kind].wheelRadius;
       }
 
       c.group.position.copy(c.position);
