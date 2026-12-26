@@ -27,7 +27,7 @@ import {
   APRON, BENCHES, CAROUSEL, CONNECTORS, DESK, HANGARS, ISLAND_APRON, ISLAND_BOARD, ISLAND_STAND, ISLAND_STRIP, RUNWAY, SECURITY,
   STANDS, STAND_Z, TAXIWAY, TERMINAL, TOWER,
 } from '../../data/airportPlan.ts';
-import { BRIDGE, WEST_PARK_LAND } from './land.ts';
+import { BRIDGE, BRIDGE_CORNERS, WEST_PARK_LAND } from './land.ts';
 import { PARKED_BIKES, TREES } from '../../data/sceneryPlan.ts';
 import { FERRY_DOOR, FERRY_GANGWAY, FERRY_SEAT } from '../transport/TransportManager.ts';
 
@@ -428,7 +428,7 @@ function airstrip(kit: Kit) {
 /** The road bridge to Contributor Island: deck, piers, rails and two cable towers. */
 function bridge(kit: Kit) {
   const deck = 0x4a4d52, concrete = 0xc9c6bd, rail = 0x2c6e7a, tower = 0xc4452f;
-  BRIDGE.forEach((span, i) => {
+  BRIDGE.forEach((span) => {
     kit.box(concrete, span.minX, span.maxX, -0.5, 0.17, span.minZ, span.maxZ);
     kit.flat(deck, span, 0.185);
     const along = span.maxX - span.minX > span.maxZ - span.minZ;
@@ -439,20 +439,31 @@ function bridge(kit: Kit) {
       if (along) kit.box(concrete, at - 0.9, at + 0.9, -4, -0.5, low + 1.5, high - 1.5);
       else kit.box(concrete, low + 1.5, high - 1.5, -4, -0.5, at - 0.9, at + 0.9);
     }
-    // Rails down both sides, stopping short of the corners so the road can turn.
-    const gap = [[0, 0], [10.2, 10.2], [10.2, 0]][i];
-    for (const [side, a, b] of [[low, from, to - (i === 0 ? 0.2 : 0)], [high, from, to]]) {
-      const start = a + (i === 1 ? (side === low ? gap[0] : 0) : i === 2 ? 0 : 0);
-      const end = b - (i === 0 && side === high ? gap[0] : i === 1 && side === high ? gap[1] : 0);
-      if (along) {
-        kit.box(rail, start, end, 1, 1.12, side - 0.08, side + 0.08);
-        for (let at = start; at <= end; at += 3) kit.post(rail, at, side, GROUND, 1.06, 0.07, 5);
-      } else {
-        kit.box(rail, side - 0.08, side + 0.08, 1, 1.12, start, end);
-        for (let at = start; at <= end; at += 3) kit.post(rail, side, at, GROUND, 1.06, 0.07, 5);
-      }
-    }
   });
+  for (const corner of BRIDGE_CORNERS) {
+    kit.box(concrete, corner.minX, corner.maxX, -0.5, 0.17, corner.minZ, corner.maxZ);
+    kit.flat(deck, corner, 0.185);
+  }
+  const railing = (x0: number, z0: number, x1: number, z1: number) => {
+    kit.box(rail, Math.min(x0, x1) - 0.08, Math.max(x0, x1) + 0.08, 1, 1.12, Math.min(z0, z1) - 0.08, Math.max(z0, z1) + 0.08);
+    const length = Math.hypot(x1 - x0, z1 - z0);
+    for (let at = 0; at <= length; at += 3) {
+      kit.post(rail, x0 + ((x1 - x0) * at) / length, z0 + ((z1 - z0) * at) / length, GROUND, 1.06, 0.07, 5);
+    }
+  };
+  // Rails down both sides of the road, and round the outside of the filled corners.
+  const [out, south, inward] = BRIDGE;
+  const [first, second] = BRIDGE_CORNERS;
+  railing(out.minX, out.minZ, out.maxX - 0.2, out.minZ);
+  railing(out.minX, out.maxZ, first.minX, out.maxZ);
+  railing(first.minX, first.minZ, first.minX, first.maxZ);
+  railing(first.minX, first.maxZ, first.maxX, first.maxZ);
+  railing(south.minX, first.maxZ, south.minX, south.maxZ);
+  railing(south.maxX, south.minZ, south.maxX, second.minZ);
+  railing(second.maxX, second.minZ, second.minX, second.minZ);
+  railing(second.maxX, second.maxZ, second.maxX, second.minZ);
+  railing(second.maxX, inward.minZ, inward.maxX, inward.minZ);
+  railing(south.minX, inward.maxZ, inward.maxX, inward.maxZ);
   // Cable towers over the long span, outside the roadway.
   const long = BRIDGE[0];
   const top = 26;

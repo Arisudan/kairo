@@ -1,4 +1,4 @@
-import { ALL_LAND, BRIDGE, AIRPORT_LAND, HARBOUR_PIERS, ISLAND_JETTY, ISLAND_LAND, RAILWAY_LAND, SHORES, shorePoint, type Land } from '../world/land.ts';
+import { ALL_LAND, BRIDGE, BRIDGE_CORNERS, AIRPORT_LAND, HARBOUR_PIERS, ISLAND_JETTY, ISLAND_LAND, RAILWAY_LAND, SHORES, shorePoint, type Land } from '../world/land.ts';
 import { DISTRICT_ROADS } from '../world/Districts.ts';
 import { NORTH_QUARTER_STREETS as CITY_ROADS } from '../world/NorthQuarter.ts';
 import { KAIRO_DISTRICTS } from '../../data/kairoRegistry';
@@ -288,7 +288,7 @@ export class WorldMap {
     const rect = (l: Land, kind: string, rx = 0) => shape('rect', {
       x: l.minX, y: l.minZ, width: l.maxX - l.minX, height: l.maxZ - l.minZ, rx, class: kind,
     });
-    const land = ALL_LAND.map((l) => rect(l, l === ISLAND_JETTY || HARBOUR_PIERS.includes(l) || BRIDGE.includes(l) ? 'wmap-bridge' : 'wmap-land'));
+    const land = ALL_LAND.map((l) => rect(l, l === ISLAND_JETTY || HARBOUR_PIERS.includes(l) || BRIDGE.includes(l) || BRIDGE_CORNERS.includes(l) ? 'wmap-bridge' : 'wmap-land'));
     const shores = SHORES.map((s) => shape('path', {
       d: `M${s.points.map(([along, reach]) => shorePoint(s, along, reach).join(' ')).join('L')}Z`, class: 'wmap-land',
     }));

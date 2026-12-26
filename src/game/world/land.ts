@@ -56,7 +56,17 @@ export const BRIDGE: Land[] = [
   { minX: 337.2, maxX: 347.4, minZ: -38.05, maxZ: 95.4 },
   { minX: 347.4, maxX: 373.2, minZ: 85.2, maxZ: 95.4 },
 ];
-export const ALL_LAND: Land[] = [...MAINLAND, ...ISLAND, ...BRIDGE];
+/**
+ * Deck filled in on the inside of the two bends out at sea, where the outer lanes' arcs
+ * (`BRIDGE_ROUTE`) cut the corner. The first is west of the long south leg, the second
+ * north of the leg in to the island.
+ */
+const CORNER = 6;
+export const BRIDGE_CORNERS: Land[] = [
+  { minX: BRIDGE[1].minX - CORNER, maxX: BRIDGE[1].minX, minZ: BRIDGE[1].minZ, maxZ: BRIDGE[1].minZ + CORNER },
+  { minX: BRIDGE[1].maxX, maxX: BRIDGE[1].maxX + CORNER, minZ: BRIDGE[2].minZ - CORNER, maxZ: BRIDGE[2].minZ },
+];
+export const ALL_LAND: Land[] = [...MAINLAND, ...ISLAND, ...BRIDGE, ...BRIDGE_CORNERS];
 
 /** A stretch of irregular coast: the straight edge it grows from and its profile. */
 export type Shore = ShorePlan & { base: number };
