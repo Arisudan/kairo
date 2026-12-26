@@ -6,6 +6,8 @@ import { TOWN_BUILDINGS, type EconomyManager } from '../economy/EconomyManager';
 import type { MissionManager } from '../missions/MissionManager';
 import type { EnvironmentManager } from '../world/EnvironmentManager';
 import type { AudioManager } from '../audio/AudioManager';
+import { DELIVERY_RUNS } from '../../data/deliveryRuns';
+import type { DeliveryManager } from '../economy/DeliveryManager';
 import { TOWN_ORDERS, TOWN_PLOTS, TOWN_RECIPES, type TownshipManager } from '../economy/TownshipManager';
 
 export class GameHUD {
@@ -23,6 +25,7 @@ export class GameHUD {
     private readonly missions: MissionManager,
     private readonly audio: AudioManager,
     private readonly township: TownshipManager,
+    private readonly deliveries: DeliveryManager,
   ) {
     this.bar = document.createElement('div');
     this.bar.id = 'w-game-hud';
@@ -52,6 +55,7 @@ export class GameHUD {
     this.bus.on('inventory:changed', () => this.render());
     this.bus.on('building:upgraded', () => this.render());
     this.bus.on('township:changed', () => this.render());
+    this.bus.on('delivery:changed', () => this.render());
     // Only the count is rewritten, so open menus and keyboard focus in the panel survive production ticks.
     this.bus.on('production:changed', ({ buildingId, ready }) => {
       const el = this.panel.querySelector(`[data-ready="${buildingId}"]`);
@@ -120,6 +124,16 @@ export class GameHUD {
           </div>`;
         }).join('')}
       </div>
+      <div style="display:grid;gap:6px;padding:8px;background:rgba(196,69,47,0.07);border:1px solid rgba(196,69,47,0.2);border-radius:10px;font-size:12px;">
+        <b>Delivery runs (drive planks across town)</b>
+        ${DELIVERY_RUNS.map((run) => {
+          const current = this.deliveries.active?.id === run.id;
+          return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <span><b>${run.title}</b> · ${run.planks} planks → ${run.place} (+${run.coins}c)</span>
+            <button type="button" data-run="${run.id}" ${this.deliveries.active && !current ? 'disabled' : ''} style="padding:4px 9px;border-radius:8px;background:${current ? '#8c8379' : '#c4452f'};color:#fff;">${current ? 'Cancel' : 'Load'}</button>
+          </div>`;
+        }).join('')}
+      </div>
       <div style="display:grid;gap:6px;">
         ${TOWN_BUILDINGS.map((b) => {
           const lv = this.state.getBuildingLevel(b.id);
@@ -168,6 +182,14 @@ export class GameHUD {
         const res = this.township.completeOrder(btn.dataset.completeOrder!);
         if (!res.ok && res.reason) this.showToast(res.reason);
         this.renderPanel();
+      });
+    });
+    this.panel.querySelectorAll<HTMLButtonElement>('[data-run]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.run!;
+        // A fresh load gets the panel out of the way of the road.
+        if (this.deliveries.active?.id === id) this.deliveries.cancel();
+        else if (this.deliveries.start(id).ok) this.togglePanel(false);
       });
     });
     this.panel.querySelectorAll<HTMLButtonElement>('[data-collect]').forEach((btn) => {

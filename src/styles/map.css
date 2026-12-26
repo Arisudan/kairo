@@ -54,3 +54,10 @@
 .wblocked { position: absolute; left: 50%; top: 166px; transform: translateX(-50%); z-index: 5; margin: 0; padding: 8px 14px; width: max-content; max-width: calc(100% - 20px); text-align: center; font-size: 13px; pointer-events: none; }
 .wblocked:empty { opacity: 0; }
 @media (max-width: 760px) { .wblocked { top: 188px; } }
+
+.wdelivery { position: absolute; right: 12px; top: 116px; z-index: 5; display: flex; align-items: center; gap: 10px; max-width: min(340px, calc(100% - 24px)); padding: 8px 8px 8px 14px; font-size: 13px; }
+.wdelivery[hidden], .wdelivery b[hidden] { display: none; }
+.wdelivery b { font-size: 1.5rem; line-height: 1; color: var(--red); }
+.wdelivery button { border: 0; border-radius: 999px; background: rgba(74, 61, 51, .1); color: var(--ink); cursor: pointer; font: 600 .76rem var(--font-body); padding: 7px 10px; }
+@media (max-width: 760px) { .wdelivery { top: auto; bottom: 236px; } }
+.wmap-goal { fill: none; stroke: #e08a00; stroke-width: 3; vector-effect: non-scaling-stroke; }

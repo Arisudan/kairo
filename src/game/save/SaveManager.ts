@@ -1,4 +1,5 @@
 import type { SaveData } from '../core/types';
+import { deliveryRun } from '../../data/deliveryRuns.ts';
 import { CITY_MODEL_SCALE } from '../world/scale.ts';
 import { ISLAND_OFFSET } from '../world/land.ts';
 import { sanitizeHouseAccent, sanitizeHouseStyle } from '../../data/contributorRegistry.ts';
@@ -249,6 +250,8 @@ export class SaveManager {
       inventory,
       buildingLevels,
       ...(readyQueue && { readyQueue }),
+      // A run that no longer exists is dropped.
+      ...(deliveryRun(rawParsed.delivery) && { delivery: rawParsed.delivery }),
       plots,
       completedOrders,
       contributorHouseCustom: {

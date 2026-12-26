@@ -12,6 +12,7 @@ export type WorldEventMap = {
   'weather:changed': { weather: string; timeOfDay: number };
   'toast': { message: string };
   'township:changed': { plotId?: string; buildingId?: string; orderId?: string };
+  'delivery:changed': Record<string, never>;
 };
 
 type Handler<T> = (payload: T) => void;

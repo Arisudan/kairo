@@ -80,6 +80,8 @@ export type SaveData = {
   completedOrders: string[];
   contributorHouseCustom: { style: HouseStyle; accent: HouseAccent };
   readyQueue?: Record<string, number>;
+  /** The plank delivery being driven, if any (`data/deliveryRuns.ts`). */
+  delivery?: string | null;
   missionProgress: Record<string, number>;
   completedMissions: string[];
   timeOfDay: number;

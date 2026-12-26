@@ -7,6 +7,10 @@ Read this before a task and update it after. Section numbers refer to it.
 - Phase 0: drones removed, `CLAUDE.md`, `src/game/world/scale.ts`, `docs/PERF_BASELINE.md`.
 - Phase 1: real-metre scale (some targets are still `todo` in `tests/scale-bounds.test.mjs`).
 
+## Township loop
+- [x] Delivery runs: load planks in Town Ops, drive them to one of four drop-offs (port, hospital,
+      airport, island) and stop in the beacon (`data/deliveryRuns.ts`, `economy/DeliveryManager.ts`).
+
 ## Phase 2: islands without a bridge (in progress)
 - [x] Footbridge gone; districts laid out; Contributor Island offshore.
 - [x] Passenger ferry that carries the player both ways (`transport/RideManager.ts`).
