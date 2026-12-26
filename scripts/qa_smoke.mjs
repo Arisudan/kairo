@@ -382,7 +382,9 @@ try {
     await page.click('#w-map .wmap-go');
     await page.evaluate(() => window.__KAIRO__.stepSimulation(20, 0.05));
     const still = await page.evaluate(() => window.__KAIRO__.playerPos);
-    assert(Math.hypot(still[0] - start[0], still[2] - start[2]) < 0.1, 'Guidance must not walk for the player');
+    const ragdoll = await page.evaluate(() => window.__KAIRO__.ragdollState);
+    assert(Math.hypot(still[0] - start[0], still[2] - start[2]) < 0.1,
+      `Guidance must not walk for the player: ${JSON.stringify({ start, walked, still, ragdoll })}`);
     const guide = await page.textContent('.wguide span');
     assert(/Field Workbench: \d+ m /.test(guide), `No guidance shown: ${guide}`);
     await page.click('.wguide button');
