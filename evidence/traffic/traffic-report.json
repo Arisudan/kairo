@@ -1,0 +1,22 @@
+{
+  "simulatedSeconds": 120,
+  "models": [
+    "sedan",
+    "taxi",
+    "van"
+  ],
+  "metresTravelled": {
+    "car_taxi": 674,
+    "car_sedan": 653,
+    "car_van": 563,
+    "car_schoolbus": 606,
+    "car_police": 466,
+    "car_bridge_sports": 844,
+    "car_bridge_coupe": 717,
+    "car_bridge_sedan": 661,
+    "car_bridge_van": 828
+  },
+  "wheelsTurned": 9,
+  "overlaps": [],
+  "errors": []
+}

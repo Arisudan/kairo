@@ -8,6 +8,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "test:smoke": "node scripts/qa_smoke.mjs",
+    "test:traffic": "node scripts/qa_traffic.mjs",
     "test": "node --experimental-transform-types --test tests/*.test.mjs",
     "typecheck": "astro check"
   },

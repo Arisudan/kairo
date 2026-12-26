@@ -74,7 +74,7 @@ import { CHECK_IN, GATE, ISLAND_BOARD } from '../../data/airportPlan';
 import { Ferry } from '../transport/Ferry';
 import { ferryRoute, TransportManager } from '../transport/TransportManager';
 import { GameHUD } from '../ui/GameHUD';
-import { TrafficManager, VEHICLES } from '../vehicles/TrafficManager';
+import { footprintOf, TrafficManager, VEHICLES } from '../vehicles/TrafficManager';
 import { isOnRaisedGround } from '../world/terrain';
 import { VehicleController } from '../vehicles/VehicleController';
 import { EnvironmentManager } from '../world/EnvironmentManager';
@@ -1632,7 +1632,7 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
         get playerYaw() { return charCtrl.yaw; },
         get playerClip() { return charCtrl.getCurrentClipName(); },
         get partnerPos() { return charCtrl.getPartnerTransform().position; },
-        get cars() { return trafficMgr.cars.map((c) => ({ id: c.id, pos: [Number(c.position.x.toFixed(2)), Number(c.position.z.toFixed(2))] })); },
+        get cars() { return trafficMgr.cars.map((c) => ({ id: c.id, pos: [Number(c.position.x.toFixed(2)), Number(c.position.z.toFixed(2))], footprint: footprintOf(c), wheelSpin: c.wheels[0].rotation.x })); },
         get npcs() { return npcMgr.getAll().map((n) => ({
           id: n.def.id,
           name: n.def.name,
@@ -1656,11 +1656,12 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
           }
         },
         walkStraightTo: (x: number, z: number) => charCtrl.setPath([new Vector3(x, 0.16, z)]),
-        stepSimulation: (steps: number, fixedDt = 0.05) => {
+        stepSimulation: (steps: number, fixedDt = 0.05, afterStep?: () => void) => {
           manualStepping = true;
           for (let i = 0; i < steps; i++) {
             simClockSec += fixedDt;
             stepFrame(fixedDt, simClockSec, fixedDt * 1000, i < steps - 1);
+            afterStep?.();
           }
           renderer.getContext().getError(); // wait for the GPU, so automation cannot queue frames without limit
           return (window as unknown as Record<string, unknown>).__ARISUDAN_WORLD__;

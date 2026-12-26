@@ -35,6 +35,8 @@ The following models are used under [Creative Commons Attribution 4.0](https://c
 - "Gravel Rally tree pack (27 trees, 3 seasons)" by deni_spa (https://sketchfab.com/3d-models/gravel-rally-tree-pack-27-trees-3-seasons-65da19fc1a4449a988f8dbaf2513ae59)
 - "SPY-HYPERSPORT" by Amvall (https://sketchfab.com/3d-models/spy-hypersport-158b48d550144451a59731720f63650a)
 
+The sedan, taxi and van (`public/models/vehicles/sedan.glb`, `taxi.glb`, `van.glb`) are original KAIRO work generated with Blender; they contain no third-party material.
+
 The airliner (`public/models/vehicles/airliner.glb`) is original KAIRO work generated with Blender; it contains no third-party material.
 
 The district architecture kit (`public/models/district_architecture.glb`) is original KAIRO work generated with Blender; it contains no third-party material.
