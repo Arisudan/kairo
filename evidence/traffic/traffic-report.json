@@ -6,36 +6,17 @@
     "van"
   ],
   "metresTravelled": {
-    "car_taxi": 707,
-    "car_sedan": 705,
-    "car_van": 584,
-    "car_schoolbus": 623,
-    "car_police": 482,
-    "car_bridge_sports": 924,
-    "car_bridge_coupe": 752,
-    "car_bridge_sedan": 975,
-    "car_bridge_van": 843
+    "car_taxi": 692,
+    "car_sedan": 670,
+    "car_van": 591,
+    "car_schoolbus": 618,
+    "car_police": 477,
+    "car_bridge_sports": 857,
+    "car_bridge_coupe": 730,
+    "car_bridge_sedan": 670,
+    "car_bridge_van": 841
   },
   "wheelsTurned": 9,
-  "overlaps": [
-    {
-      "pair": "car_taxi car_sedan",
-      "firstSecond": 16.5,
-      "worstDepth": 0.17,
-      "worstSecond": 27.5
-    },
-    {
-      "pair": "car_sedan car_van",
-      "firstSecond": 82.5,
-      "worstDepth": 0.5,
-      "worstSecond": 105.75
-    },
-    {
-      "pair": "car_taxi car_van",
-      "firstSecond": 94.25,
-      "worstDepth": 0.55,
-      "worstSecond": 117.5
-    }
-  ],
+  "overlaps": [],
   "errors": []
 }
