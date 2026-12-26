@@ -16,6 +16,12 @@ export const CROSSINGS: (Rect & { junction: number })[] = JUNCTIONS.flatMap((j, 
   j.approaches.map((heading) => ({ ...crosswalk(j, heading), junction })));
 
 /** A post on the near kerb, to the driver's left, at each stop line. */
+/** Posts whose usual corner is paved: a turning area or a side stub. */
+const OFF_THE_PAVING: Record<string, [number, number]> = {
+  'hospital_corner south': [-31.6, -53.5],
+  'port north': [97.1, -34.85],
+};
+
 export const POSTS: Post[] = JUNCTIONS.flatMap(({ box }, junction) => JUNCTIONS[junction].approaches.map((heading) => {
   const back = 3.2;
   const kerb = 0.45;
@@ -23,7 +29,8 @@ export const POSTS: Post[] = JUNCTIONS.flatMap(({ box }, junction) => JUNCTIONS[
     : heading === 'east' ? [box.minX - back, box.minZ - kerb]
       : heading === 'south' ? [box.maxX + kerb, box.minZ - back]
         : [box.minX - kerb, box.maxZ + back];
-  return { junction, heading, x, z, down: false };
+  const [px, pz] = OFF_THE_PAVING[`${JUNCTIONS[junction].id} ${heading}`] ?? [x, z];
+  return { junction, heading, x: px, z: pz, down: false };
 }));
 
 /** Towards the drivers who must read it. */
@@ -35,7 +42,8 @@ const WALK_ON = new Color(0xffffff);
 
 export class SignalLights {
   readonly group = new Group();
-  private readonly posts = POSTS.map((p) => ({ ...p }));
+  /** This world's posts, with the ones that have been knocked over. */
+  readonly posts = POSTS.map((p) => ({ ...p }));
   private readonly poles: InstancedMesh;
   private readonly heads: InstancedMesh;
   private readonly lamps: InstancedMesh;
@@ -124,6 +132,11 @@ export class SignalLights {
       return post.junction;
     }
     return null;
+  }
+
+  /** True when one of a junction's posts has been knocked over. */
+  broken(junction: number) {
+    return this.posts.some((p) => p.junction === junction && p.down);
   }
 
   /** True when a post's junction is running a fault. */
