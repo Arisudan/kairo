@@ -69,6 +69,7 @@ import { RideManager } from '../transport/RideManager';
 import { Airfield, airSpotAt } from '../transport/Airfield';
 import { Scenery } from '../world/Scenery';
 import { SignalClient } from '../traffic/SignalClient';
+import { PolicePriority } from '../traffic/PolicePriority';
 import { CROSSINGS, SignalLights } from '../traffic/SignalLights';
 import { JUNCTIONS } from '../traffic/junctions';
 import { MODES, waitsAtKerb } from '../traffic/signals';
@@ -138,8 +139,7 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
   const signals = new SignalClient();
   const scenery = new Scenery();
   const signalLights = new SignalLights();
-  let priorityJunction: number | null = null;
-  let priorityGroup: 0 | 1 = 0;
+  const police = new PolicePriority(signalLights, signals);
   let ferryDestination: 'main_city' | 'contributor_island' = 'contributor_island';
   ferryBoat.moor(save.data.islandId === 'contributor_island' ? 'contributor_island' : 'main_city'); // it waits wherever the player is
   airfield.moor(save.data.islandId === 'contributor_island' ? 'contributor_island' : 'main_city');
@@ -1100,29 +1100,14 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
   /** A driven police car is given the green ahead of it; a post that is hit puts its junction into fault. */
   function steerSignals() {
     const car = vehicleCtrl.isDriving ? trafficMgr.cars.find((c) => c.occupiedByPlayer) ?? null : null;
-    let wanted: number | null = null;
     if (car) {
       const struck = signalLights.hit(car.position.x, car.position.z);
       if (struck !== null) {
         signals.override(struck, MODES.FAULT);
         bus.emit('toast', { message: 'Signal knocked down: that junction is flashing red' });
       }
-      if (car.kind === 'police') {
-        const ahead = signalLights.posts.find((p) => !signalLights.broken(p.junction) && Math.hypot(p.x - car.position.x, p.z - car.position.z) < 30
-          && (p.x - car.position.x) * Math.sin(car.yaw) + (p.z - car.position.z) * Math.cos(car.yaw) > 0);
-        if (ahead) {
-          wanted = ahead.junction;
-          const east = Math.abs(Math.sin(car.yaw)) > Math.abs(Math.cos(car.yaw));
-          const group = east ? 0 : 1;
-          if (wanted !== priorityJunction || group !== priorityGroup) signals.override(wanted, MODES.PRIORITY, group);
-          priorityGroup = group;
-        }
-      }
     }
-    if (priorityJunction !== null && priorityJunction !== wanted && !signalLights.broken(priorityJunction)) {
-      signals.override(priorityJunction, MODES.AUTO);
-    }
-    priorityJunction = wanted;
+    police.steer(car?.kind === 'police' ? { x: car.position.x, z: car.position.z, yaw: car.yaw } : null);
   }
 
   function handleContextualInteract() {
