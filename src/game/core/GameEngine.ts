@@ -66,7 +66,7 @@ import { RideManager } from '../transport/RideManager';
 import { Airfield, airSpotAt } from '../transport/Airfield';
 import { Scenery } from '../world/Scenery';
 import { SignalClient } from '../traffic/SignalClient';
-import { CROSSINGS, POSTS, SignalLights } from '../traffic/SignalLights';
+import { CROSSINGS, SignalLights } from '../traffic/SignalLights';
 import { JUNCTIONS } from '../traffic/junctions';
 import { MODES, waitsAtKerb } from '../traffic/signals';
 import { CROSSERS, PASSENGERS } from '../npcs/Passengers';
@@ -135,6 +135,7 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
   const scenery = new Scenery();
   const signalLights = new SignalLights();
   let priorityJunction: number | null = null;
+  let priorityGroup: 0 | 1 = 0;
   let ferryDestination: 'main_city' | 'contributor_island' = 'contributor_island';
   ferryBoat.moor(save.data.islandId === 'contributor_island' ? 'contributor_island' : 'main_city'); // it waits wherever the player is
   airfield.moor(save.data.islandId === 'contributor_island' ? 'contributor_island' : 'main_city');
@@ -1095,16 +1096,18 @@ export async function startGame(canvas: HTMLCanvasElement, data: WorldData, base
         bus.emit('toast', { message: 'Signal knocked down: that junction is flashing red' });
       }
       if (car.kind === 'police') {
-        const ahead = POSTS.find((p) => !p.down && Math.hypot(p.x - car.position.x, p.z - car.position.z) < 30
+        const ahead = signalLights.posts.find((p) => !signalLights.broken(p.junction) && Math.hypot(p.x - car.position.x, p.z - car.position.z) < 30
           && (p.x - car.position.x) * Math.sin(car.yaw) + (p.z - car.position.z) * Math.cos(car.yaw) > 0);
         if (ahead) {
           wanted = ahead.junction;
           const east = Math.abs(Math.sin(car.yaw)) > Math.abs(Math.cos(car.yaw));
-          if (wanted !== priorityJunction) signals.override(wanted, MODES.PRIORITY, east ? 0 : 1);
+          const group = east ? 0 : 1;
+          if (wanted !== priorityJunction || group !== priorityGroup) signals.override(wanted, MODES.PRIORITY, group);
+          priorityGroup = group;
         }
       }
     }
-    if (priorityJunction !== null && priorityJunction !== wanted && !POSTS.some((p) => p.junction === priorityJunction && p.down)) {
+    if (priorityJunction !== null && priorityJunction !== wanted && !signalLights.broken(priorityJunction)) {
       signals.override(priorityJunction, MODES.AUTO);
     }
     priorityJunction = wanted;
